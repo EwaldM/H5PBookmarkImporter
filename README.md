@@ -68,6 +68,8 @@ Reference versions: H5P.InteractiveVideo 1.27 and H5P.Video 1.6. Other versions 
 
 Create a shortcut to Import-H5P.cmd and drop a video or H5P file onto it. The launcher keeps the console open. An H5P file requires an explicit --overwrite or --output argument to update; configure a shortcut with the desired option or run the command directly.
 
+Use the supplied [multi-resolution shortcut icon](assets/H5P-Bookmark-Importer.ico) via the shortcut's **Properties → Shortcut → Change Icon**. The icon is original artwork for this project and covered by the project licence.
+
 ## Tests
 
 ```powershell
