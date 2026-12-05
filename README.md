@@ -12,17 +12,17 @@ Create a new package from a local MP4 or WebM:
 py -3 h5p_bookmark_importer.py "C:\Videos\Training.mp4"
 ```
 
-If `Training.h5p` already exists, this replaces only its video, preserving bookmarks, interactions, settings and other content. Otherwise `Training.bookmarks.txt` is required; the script creates `Training.h5p` with the video and bookmarks. Missing bookmarks cause an error without publishing a partial package.
+`Training.bookmarks.txt` is required in both cases. If `Training.h5p` already exists, this replaces its video and entire bookmark list together, preserving other content and settings. Otherwise the script creates `Training.h5p` with the video and bookmarks. Missing or invalid bookmarks cause an error without changing an existing package or publishing a partial one. An intentionally empty bookmark file is valid and produces an empty bookmark list.
 
 Alternatively, pass `Training.bookmarks.txt` directly. If `Training.h5p` exists, all its bookmarks are replaced. Otherwise the script looks for a same-directory, same-base-name MP4 or WebM and creates the H5P package. If no video exists, or multiple matching videos exist, it reports an error.
 
 Update an existing package in place (no backup):
 
 ```powershell
-py -3 h5p_bookmark_importer.py Training.h5p --overwrite
+py -3 h5p_bookmark_importer.py Training.h5p
 ```
 
-Use `--output Updated.h5p` to preserve the original. Update requires a bookmark file and appends by default; add `--replace` to replace the entire list.
+Use `--output Updated.h5p` to preserve the original. Update requires a bookmark file and replaces the entire list by default. Use `--append` to append in bookmark-only updates (direct H5P or bookmark input). Video creation and replacement never permit `--append`. `--replace` remains accepted for compatibility.
 
 Export bookmarks:
 
@@ -30,7 +30,7 @@ Export bookmarks:
 py -3 h5p_bookmark_importer.py Training.h5p --export
 ```
 
-Explicit first arguments `create`, `update` and `export` are also accepted. Without an explicit mode, the input extension and corresponding files determine the operation.
+Explicit first arguments `create`, `update` and `export` are also accepted. Without an explicit mode, the input extension and corresponding files determine the operation. Explicit create uses the template; explicit update accepts H5P input; explicit export accepts H5P input. Use `--bookmarks PATH` to select an alternative bookmark file with video or H5P input. Matching video filenames follow the operating system's case convention.
 
 ## Bookmark format
 
@@ -53,22 +53,23 @@ Integer seconds, MM:SS and HH:MM:SS are supported. Fractional timestamps are not
 | `--template PATH` | Alternative template in create mode |
 | `--output PATH` | Alternative output path |
 | `--overwrite` | Permit replacement of an existing output |
-| `--replace` | Replace existing bookmarks in update mode |
+| `--replace` | Replace existing bookmarks (default; retained for compatibility) |
+| `--append` | Append bookmarks in bookmark-only updates; incompatible with video embedding or replacement |
 | `--title TITLE` | Override the package title (and start-screen title in create mode) |
 | `--show-bookmark-menu true/false` | Override bookmark menu on load |
 | `--keep-local-config` | Preserve content/config.json |
 | `--export` | Export to the default .bookmarks.txt file or --output |
 | `--help` | Show help |
 
-The default output for creation is the video filename with .h5p extension. In update mode it is the input H5P path, so explicit --overwrite is required for in-place updates. Automatic video and bookmark inputs authorise in-place replacement of their corresponding existing H5P package without --overwrite. Other existing outputs still require --overwrite. Output is written to a temporary file and validated before publication. No automatic backup is created.
+The default output is the corresponding .h5p file in the input directory. In-place updates of existing corresponding H5P packages are automatic, regardless of whether the input is a video, bookmark file or H5P file. Alternative existing outputs, export destinations and explicit template-based creation over an existing output require --overwrite. The template itself cannot be overwritten by creation. Output is written to a temporary file and validated before publication. No automatic backup is created.
 
-Creation replaces the video and removes template interactions, bookmarks, summary, submit screens, subtitle tracks and old content media. Behavioural settings and bundled libraries are retained. The title is derived from the video filename with underscores and full stops replaced by spaces. Update preserves existing video, interactions, settings and title unless explicitly overridden. Local config is preserved in automatic in-place replacement; otherwise it is removed by default unless --keep-local-config is supplied.
+Creation replaces the video and removes template interactions, bookmarks, summary, submit screens, subtitle tracks and old content media. Behavioural settings and bundled libraries are retained. The title is derived from the video filename with underscores and full stops replaced by spaces. Bookmark-only updates preserve the existing video and unrelated content. Video replacement preserves existing interactions, submit screens, summary tasks, subtitles, poster images, settings and titles unless explicitly overridden, and warns about retained video-dependent content when present. Verify that retained content is compatible with the new video. Local config is preserved in all updates and removed only during template-based creation unless --keep-local-config is supplied.
 
-Reference versions: H5P.InteractiveVideo 1.27 and H5P.Video 1.6. Other versions produce warnings; required JSON structures and dependencies must be present. The main library must be H5P.InteractiveVideo. The importer does not transcode or inspect video codecs or duration.
+Reference versions: H5P.InteractiveVideo 1.27 and H5P.Video 1.6. Other versions produce warnings; required JSON structures and dependencies must be present. The main library must be H5P.InteractiveVideo. The importer does not transcode or inspect video codecs or duration. Timestamp syntax is validated, but bookmark timestamps are not checked against video duration.
 
 ## Windows shortcut
 
-Create a shortcut to Import-H5P.cmd and drop a video, .bookmarks.txt or H5P file onto it. The launcher keeps the console open. Direct H5P input requires an explicit --overwrite or --output argument to update; configure a shortcut with the desired option or run the command directly.
+Create a shortcut to Import-H5P.cmd and drop a video, .bookmarks.txt or H5P file onto it. The launcher keeps the console open. All three input types update a corresponding existing H5P package in place by default. A video input always requires the corresponding bookmark file, even when updating an existing package.
 
 Use the supplied [multi-resolution shortcut icon](assets/H5P-Bookmark-Importer.ico) via the shortcut's **Properties → Shortcut → Change Icon**. The icon is original artwork for this project and covered by the project licence.
 
