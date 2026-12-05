@@ -1,7 +1,7 @@
 @echo off
 setlocal
 if "%~1"=="" (
-    echo Drag an MP4, WebM or H5P file onto this launcher.
+    echo Drag an MP4, WebM, .bookmarks.txt or H5P file onto this launcher.
     pause
     exit /b 2
 )
