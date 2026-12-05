@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create or update standalone H5P Interactive Video packages."""
+"""Create or update standalone H5P Interactive Video packages, replacing the complete bookmark list on every import."""
 import argparse
 import html
 import json
@@ -41,10 +41,10 @@ def parse_bookmarks(path):
             raise ValueError(f"{path}:{number}: expected timestamp and label ({exc})") from exc
     return result
 
-def merge_bookmarks(existing, incoming):
-    result = list(existing)
-    seen = {(b["time"], b["label"]) for b in existing}
-    times = {b["time"] for b in existing}
+def normalise_bookmarks(incoming):
+    result = []
+    seen = set()
+    times = set()
     for b in incoming:
         key = (b["time"], b["label"])
         if key in seen:
@@ -112,11 +112,11 @@ def atomic_write(output, overwrite, writer):
         if os.path.exists(temp):
             os.unlink(temp)
 
-def process(source, output, bookmarks, *, video=None, replace=False,
+def process(source, output, bookmarks, *, video=None,
             overwrite=False, title=None, show_menu=None, keep_local_config=False,
             creating=False):
-    if video is not None and bookmarks is None:
-        raise ValueError("Video embedding or replacement requires bookmarks")
+    if bookmarks is None:
+        raise ValueError("Import requires bookmarks")
     if creating and video is None:
         raise ValueError("Package creation requires a video")
     def write(temp):
@@ -141,9 +141,7 @@ def process(source, output, bookmarks, *, video=None, replace=False,
                 new_media = replace_video(iv, video, creating=creating)
                 if title is not None:
                     iv["video"].setdefault("startScreenOptions", {})["title"] = title
-            if bookmarks is not None:
-                assets["bookmarks"] = merge_bookmarks(
-                    [] if replace or video is not None else assets.get("bookmarks", []), bookmarks)
+            assets["bookmarks"] = normalise_bookmarks(bookmarks)
             if title is not None:
                 set_title(manifest, title)
             if show_menu is not None:
@@ -202,9 +200,6 @@ def main(argv=None):
     parser.add_argument("--template", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--title")
-    bookmark_mode = parser.add_mutually_exclusive_group()
-    bookmark_mode.add_argument("--replace", action="store_true", help="Replace bookmarks (default)")
-    bookmark_mode.add_argument("--append", action="store_true", help="Append bookmarks without changing the video")
     parser.add_argument("--export", action="store_true")
     parser.add_argument("--overwrite", action="store_true", help="Permit overwriting an alternative output or export destination")
     parser.add_argument("--show-bookmark-menu", type=boolean)
@@ -228,8 +223,6 @@ def main(argv=None):
         if mode == "export":
             if suffix != ".h5p":
                 raise ValueError("Export requires an H5P package")
-            if a.append or a.replace:
-                raise ValueError("Bookmark import options are not valid in export mode")
             output = a.output or bookmark_file
             if output.resolve() == source.resolve():
                 raise ValueError("Export cannot overwrite the H5P source")
@@ -239,7 +232,6 @@ def main(argv=None):
             video = None
             bookmarks = None
             creating = False
-            replace = not a.append
             implicit_overwrite = False
             if automatic and bookmark_input:
                 if a.bookmarks is not None:
@@ -275,8 +267,6 @@ def main(argv=None):
                 bookmarks = parse_bookmarks(bookmark_file)
             else:
                 raise ValueError("Expected an H5P, MP4, WebM or .bookmarks.txt input")
-            if a.append and video is not None:
-                raise ValueError("--append is only valid for bookmark-only updates")
             if creating:
                 package = a.template or Path(__file__).resolve().with_name("template.h5p")
             elif a.template is not None:
@@ -289,7 +279,7 @@ def main(argv=None):
             if creating and output.resolve() == package.resolve():
                 raise ValueError("Output cannot overwrite the template")
             title = a.title if a.title is not None else (base.name.replace("_", " ").replace(".", " ") if creating else None)
-            process(package, output, bookmarks, video=video, replace=replace,
+            process(package, output, bookmarks, video=video,
                     overwrite=a.overwrite or (implicit_overwrite and output.resolve() == package.resolve()),
                     title=title, show_menu=a.show_bookmark_menu,
                     keep_local_config=a.keep_local_config,
