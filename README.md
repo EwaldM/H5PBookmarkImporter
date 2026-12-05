@@ -12,7 +12,9 @@ Create a new package from a local MP4 or WebM:
 py -3 h5p_bookmark_importer.py "C:\Videos\Training.mp4"
 ```
 
-This uses `Training.bookmarks.txt` if present and produces `Training.h5p`. A missing default bookmark file is allowed in create mode.
+If `Training.h5p` already exists, this replaces only its video, preserving bookmarks, interactions, settings and other content. Otherwise `Training.bookmarks.txt` is required; the script creates `Training.h5p` with the video and bookmarks. Missing bookmarks cause an error without publishing a partial package.
+
+Alternatively, pass `Training.bookmarks.txt` directly. If `Training.h5p` exists, all its bookmarks are replaced. Otherwise the script looks for a same-directory, same-base-name MP4 or WebM and creates the H5P package. If no video exists, or multiple matching videos exist, it reports an error.
 
 Update an existing package in place (no backup):
 
@@ -28,7 +30,7 @@ Export bookmarks:
 py -3 h5p_bookmark_importer.py Training.h5p --export
 ```
 
-Explicit first arguments `create`, `update` and `export` are also accepted. Otherwise the input extension determines create or update mode.
+Explicit first arguments `create`, `update` and `export` are also accepted. Without an explicit mode, the input extension and corresponding files determine the operation.
 
 ## Bookmark format
 
@@ -58,15 +60,15 @@ Integer seconds, MM:SS and HH:MM:SS are supported. Fractional timestamps are not
 | `--export` | Export to the default .bookmarks.txt file or --output |
 | `--help` | Show help |
 
-The default output for creation is the video filename with .h5p extension. In update mode it is the input H5P path, so explicit --overwrite is required for in-place updates. Existing outputs are never replaced without --overwrite. Output is written to a temporary file and validated before publication. No automatic backup is created.
+The default output for creation is the video filename with .h5p extension. In update mode it is the input H5P path, so explicit --overwrite is required for in-place updates. Automatic video and bookmark inputs authorise in-place replacement of their corresponding existing H5P package without --overwrite. Other existing outputs still require --overwrite. Output is written to a temporary file and validated before publication. No automatic backup is created.
 
-Creation replaces the video and removes template interactions, bookmarks, summary, submit screens, subtitle tracks and old content media. Behavioural settings and bundled libraries are retained. The title is derived from the video filename with underscores and full stops replaced by spaces. Update preserves existing video, interactions, settings and title unless explicitly overridden. Local config is removed by default in both modes.
+Creation replaces the video and removes template interactions, bookmarks, summary, submit screens, subtitle tracks and old content media. Behavioural settings and bundled libraries are retained. The title is derived from the video filename with underscores and full stops replaced by spaces. Update preserves existing video, interactions, settings and title unless explicitly overridden. Local config is preserved in automatic in-place replacement; otherwise it is removed by default unless --keep-local-config is supplied.
 
 Reference versions: H5P.InteractiveVideo 1.27 and H5P.Video 1.6. Other versions produce warnings; required JSON structures and dependencies must be present. The main library must be H5P.InteractiveVideo. The importer does not transcode or inspect video codecs or duration.
 
 ## Windows shortcut
 
-Create a shortcut to Import-H5P.cmd and drop a video or H5P file onto it. The launcher keeps the console open. An H5P file requires an explicit --overwrite or --output argument to update; configure a shortcut with the desired option or run the command directly.
+Create a shortcut to Import-H5P.cmd and drop a video, .bookmarks.txt or H5P file onto it. The launcher keeps the console open. Direct H5P input requires an explicit --overwrite or --output argument to update; configure a shortcut with the desired option or run the command directly.
 
 Use the supplied [multi-resolution shortcut icon](assets/H5P-Bookmark-Importer.ico) via the shortcut's **Properties → Shortcut → Change Icon**. The icon is original artwork for this project and covered by the project licence.
 
