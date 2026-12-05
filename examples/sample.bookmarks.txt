@@ -1,0 +1,4 @@
+00:00 Introduction
+01:35 Modelling fundamentals
+05:12 Creating a class diagram
+01:02:15 Summary
