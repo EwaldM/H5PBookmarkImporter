@@ -22,7 +22,7 @@ Update an existing package in place (no backup):
 py -3 h5p_bookmark_importer.py Training.h5p
 ```
 
-Use `--output Updated.h5p` to preserve the original. Update requires a bookmark file and replaces the entire list by default. Use `--append` to append in bookmark-only updates (direct H5P or bookmark input). Video creation and replacement never permit `--append`. `--replace` remains accepted for compatibility.
+Use `--output Updated.h5p` to preserve the original. Every import requires a bookmark file and replaces the entire bookmark list. The bookmark text file is the authoritative source for the complete list.
 
 Export bookmarks:
 
@@ -43,7 +43,7 @@ UTF-8 text, one timestamp and label per line, separated by whitespace. Blank lin
 01:02:15 Summary
 ```
 
-Integer seconds, MM:SS and HH:MM:SS are supported. Fractional timestamps are not accepted as input; existing fractional bookmarks are preserved in append mode and rounded to the nearest second with a warning on export. Labels are literal text. Imported bookmarks are sorted; exact duplicates are skipped and differing labels at the same timestamp produce a warning.
+Integer seconds, MM:SS and HH:MM:SS are supported. Fractional timestamps are not accepted as input; existing fractional bookmarks are rounded to the nearest second with a warning on export. Labels are literal text. Imported bookmarks are sorted; exact duplicates are skipped and differing labels at the same timestamp produce a warning.
 
 ## Options
 
@@ -53,8 +53,6 @@ Integer seconds, MM:SS and HH:MM:SS are supported. Fractional timestamps are not
 | `--template PATH` | Alternative template in create mode |
 | `--output PATH` | Alternative output path |
 | `--overwrite` | Permit replacement of an existing output |
-| `--replace` | Replace existing bookmarks (default; retained for compatibility) |
-| `--append` | Append bookmarks in bookmark-only updates; incompatible with video embedding or replacement |
 | `--title TITLE` | Override the package title (and start-screen title in create mode) |
 | `--show-bookmark-menu true/false` | Override bookmark menu on load |
 | `--keep-local-config` | Preserve content/config.json |
