@@ -1,0 +1,40 @@
+name: Publish initial release 0.0.1
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-0.0.1.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish tested revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v0.0.1 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create v0.0.1 --repo "$GH_REPO" --target 3d074eb7f50de8d18f45c47b7f5a0cc882086482 --title "0.0.1 - Initial release" --notes-file - <<'NOTES'
+          First release of H5P Bookmark Importer.
+
+          ## Features
+          - Create standalone H5P Interactive Video packages from MP4 or WebM videos and bookmark text files.
+          - Replace videos and their complete bookmark lists together, or replace bookmarks independently.
+          - Automatically resolve corresponding files by base filename.
+          - Export bookmarks as UTF-8 text with integer timestamps.
+          - Validate inputs and write packages atomically, preserving existing packages on processing failure.
+          - Include the H5P template, Windows drag-and-drop launcher, shortcut icon and documentation.
+          - Python 3.10+; no third-party Python dependencies.
+
+          ## Verification
+          All 17 automated test methods passed in the Windows and Ubuntu matrix with Python 3.10 and 3.13.
+
+          ## Limitations
+          Standalone H5P.InteractiveVideo only. Video codec, duration and Moodle import/playback validation are not included in the automated tests.
+          NOTES
