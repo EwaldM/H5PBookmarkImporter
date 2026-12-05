@@ -53,7 +53,7 @@ class ImporterTests(unittest.TestCase):
         with zipfile.ZipFile(output) as z:
             self.assertEqual(z.read("content/videos/video.mp4"), b"new")
             self.assertEqual(json.loads(z.read("h5p.json"))["title"], "Training v1")
-        self.assertEqual(app.main([str(video), "--template", str(self.template)]), 2)
+        self.assertEqual(app.main(["create", str(video), "--template", str(self.template)]), 2)
 
     def test_update(self):
         self.template.with_suffix(".bookmarks.txt").write_text("10 New\n10 New\n", encoding="utf-8")
@@ -79,6 +79,57 @@ class ImporterTests(unittest.TestCase):
         original = self.template.read_bytes()
         self.assertEqual(app.main([str(self.template), "--overwrite"]), 2)
         self.assertEqual(self.template.read_bytes(), original)
+
+    def test_bookmark_input_existing(self):
+        path = self.template.with_suffix(".bookmarks.txt")
+        path.write_text("0 Replacement\n")
+        self.assertEqual(app.main([str(path)]), 0)
+        data, names = self.read(self.template)
+        expected = self.content["interactiveVideo"].copy()
+        expected["assets"] = dict(expected["assets"], bookmarks=[{"time": 0, "label": "Replacement"}])
+        self.assertEqual(data["interactiveVideo"], expected)
+        self.assertIn("content/config.json", names)
+
+    def test_bookmark_input_create(self):
+        path = self.root / "Training.v1.bookmarks.txt"
+        path.write_text("0 Start\n")
+        video = self.root / "Training.v1.webm"
+        video.write_bytes(b"new")
+        self.assertEqual(app.main([str(path), "--template", str(self.template)]), 0)
+        output = self.root / "Training.v1.h5p"
+        with zipfile.ZipFile(output) as z:
+            self.assertEqual(z.read("content/videos/video.webm"), b"new")
+        self.assertEqual(self.read(output)[0]["interactiveVideo"]["assets"]["bookmarks"], [{"time": 0, "label": "Start"}])
+
+    def test_bookmark_input_missing_and_ambiguous(self):
+        path = self.root / "Missing.bookmarks.txt"
+        path.write_text("0 Start\n")
+        self.assertEqual(app.main([str(path)]), 2)
+        for extension in (".mp4", ".webm"):
+            (self.root / ("Missing" + extension)).write_bytes(b"video")
+        self.assertEqual(app.main([str(path)]), 2)
+        self.assertFalse((self.root / "Missing.h5p").exists())
+
+    def test_video_input_existing(self):
+        video = self.template.with_suffix(".webm")
+        video.write_bytes(b"replacement")
+        self.template.with_suffix(".bookmarks.txt").write_text("0 Ignored\n")
+        self.assertEqual(app.main([str(video)]), 0)
+        data, names = self.read(self.template)
+        iv = data["interactiveVideo"]
+        self.assertEqual(iv["assets"], self.content["interactiveVideo"]["assets"])
+        self.assertEqual(iv["summary"], self.content["interactiveVideo"]["summary"])
+        self.assertEqual(iv["video"]["textTracks"], {})
+        self.assertNotIn("content/videos/old.mp4", names)
+        self.assertIn("content/config.json", names)
+        with zipfile.ZipFile(self.template) as z:
+            self.assertEqual(z.read("content/videos/video.webm"), b"replacement")
+
+    def test_video_input_missing_bookmarks(self):
+        video = self.root / "Missing.mp4"
+        video.write_bytes(b"video")
+        self.assertEqual(app.main([str(video), "--template", str(self.template)]), 2)
+        self.assertFalse(video.with_suffix(".h5p").exists())
 
     def test_timestamp(self):
         self.assertEqual(app.timestamp("1:02:03"), 3723)
