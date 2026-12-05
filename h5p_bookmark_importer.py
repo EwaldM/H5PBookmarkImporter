@@ -77,17 +77,18 @@ def load_package(archive):
             warn(f"{name} version {deps[name]} differs from reference {version}")
     return manifest, content, iv
 
-def replace_video(iv, video):
-    # All old content media are discarded in create mode, not library assets.
+def replace_video(iv, video, *, creating):
+    # Existing packages retain their timeline and other media.
     v = iv["video"]
     name = "videos/video" + video.suffix.lower()
     v["files"] = [{"path": name, "mime": MIME[video.suffix.lower()],
                    "copyright": {"license": "U"}}]
-    v.pop("textTracks", None)
-    v.get("startScreenOptions", {}).pop("poster", None)
-    iv["assets"]["interactions"] = []
-    iv["assets"]["endscreens"] = []
-    iv.pop("summary", None)
+    if creating:
+        v.pop("textTracks", None)
+        v.get("startScreenOptions", {}).pop("poster", None)
+        iv["assets"]["interactions"] = []
+        iv["assets"]["endscreens"] = []
+        iv.pop("summary", None)
     return "content/" + name
 
 def set_title(manifest, title):
@@ -112,18 +113,23 @@ def atomic_write(output, overwrite, writer):
             os.unlink(temp)
 
 def process(source, output, bookmarks, *, video=None, replace=False,
-            overwrite=False, title=None, show_menu=None, keep_local_config=False):
+            overwrite=False, title=None, show_menu=None, keep_local_config=False,
+            creating=False):
     def write(temp):
         with zipfile.ZipFile(source) as src:
             manifest, content, iv = load_package(src)
             assets = iv["assets"]
             new_media = None
+            old_media = set()
             if video is not None:
-                new_media = replace_video(iv, video)
-                iv["video"].setdefault("startScreenOptions", {})["title"] = title
-            assets["bookmarks"] = merge_bookmarks(
-                [] if replace or video is not None else assets.get("bookmarks", []),
-                bookmarks)
+                old_media = {"content/" + f["path"] for f in iv["video"].get("files", [])
+                             if isinstance(f.get("path"), str)}
+                new_media = replace_video(iv, video, creating=creating)
+                if title is not None:
+                    iv["video"].setdefault("startScreenOptions", {})["title"] = title
+            if bookmarks is not None:
+                assets["bookmarks"] = merge_bookmarks(
+                    [] if replace or creating else assets.get("bookmarks", []), bookmarks)
             if title is not None:
                 set_title(manifest, title)
             if show_menu is not None:
@@ -137,7 +143,7 @@ def process(source, output, bookmarks, *, video=None, replace=False,
                     if name == "content/config.json":
                         if not keep_local_config:
                             continue
-                    elif video is not None and name.startswith("content/"):
+                    elif (creating and name.startswith("content/")) or name in old_media or name == new_media:
                         continue
                     if info.is_dir():
                         dst.writestr(info, b"")
@@ -194,39 +200,82 @@ def main(argv=None):
             if mode not in (None, "export"):
                 raise ValueError("Conflicting modes")
             mode = "export"
-        mode = mode or ("update" if source.suffix.lower() == ".h5p" else "create")
-        bookmark_file = a.bookmarks or source.with_suffix(".bookmarks.txt")
+        suffix = source.suffix.lower()
+        bookmark_input = source.name.lower().endswith(".bookmarks.txt")
+        if not source.is_file():
+            raise ValueError(f"Input file does not exist: {source}")
+        base = (source.with_name(source.name[:-len(".bookmarks.txt")])
+                if bookmark_input else source.with_suffix(""))
+        sibling = lambda extension: base.with_name(base.name + extension)
+        target = sibling(".h5p")
+        bookmark_file = a.bookmarks or sibling(".bookmarks.txt")
         if mode == "export":
-            if source.suffix.lower() != ".h5p":
+            if suffix != ".h5p":
                 raise ValueError("Export requires an H5P package")
             output = a.output or bookmark_file
             if output.resolve() == source.resolve():
                 raise ValueError("Export cannot overwrite the H5P source")
             export_bookmarks(source, output, a.overwrite)
         else:
-            create = mode == "create"
-            if create and source.suffix.lower() not in MIME:
-                raise ValueError("Create requires an MP4 or WebM video")
-            if not create and source.suffix.lower() != ".h5p":
-                raise ValueError("Update requires an H5P package")
-            if not create and a.template is not None:
-                raise ValueError("--template is only valid in create mode")
-            if create and not source.is_file():
-                raise ValueError("Video file does not exist")
-            if bookmark_file.exists() or a.bookmarks is not None or not create:
+            automatic = mode is None
+            video = None
+            bookmarks = None
+            creating = False
+            replace = a.replace
+            implicit_overwrite = False
+            if automatic and bookmark_input:
+                if a.bookmarks is not None:
+                    raise ValueError("Do not specify --bookmarks with a bookmark file input")
+                bookmark_file = source
+                bookmarks = parse_bookmarks(source)
+                replace = True
+                if target.is_file():
+                    package = target
+                    implicit_overwrite = True
+                else:
+                    candidates = [p for p in base.parent.iterdir()
+                                  if p.is_file() and p.stem == base.name
+                                  and p.suffix.lower() in MIME]
+                    if not candidates:
+                        raise ValueError(f"No corresponding H5P or MP4/WebM video for {source}")
+                    if len(candidates) > 1:
+                        raise ValueError("Multiple corresponding videos; specify the video file explicitly")
+                    video = candidates[0]
+                    creating = True
+            elif suffix in MIME and mode != "update":
+                video = source
+                if automatic and target.is_file():
+                    package = target
+                    implicit_overwrite = True
+                    if a.bookmarks is not None:
+                        bookmarks = parse_bookmarks(bookmark_file)
+                else:
+                    creating = True
+                    if not bookmark_file.is_file():
+                        raise ValueError(f"Required bookmark file not found: {bookmark_file}")
+                    bookmarks = parse_bookmarks(bookmark_file)
+            elif suffix == ".h5p" and mode != "create":
+                package = source
                 bookmarks = parse_bookmarks(bookmark_file)
             else:
-                bookmarks = []
-            package = (a.template or Path(__file__).resolve().with_name("template.h5p")) if create else source
-            output = a.output or source.with_suffix(".h5p")
+                raise ValueError("Expected an H5P, MP4, WebM or .bookmarks.txt input")
+            if creating:
+                package = a.template or Path(__file__).resolve().with_name("template.h5p")
+            elif a.template is not None:
+                raise ValueError("--template is only valid when creating a package")
+            output = a.output or target
             if output.suffix.lower() != ".h5p":
                 raise ValueError("Output must have an .h5p extension")
             if output.resolve() == bookmark_file.resolve():
                 raise ValueError("Output cannot overwrite the bookmark file")
-            title = a.title if a.title is not None else (source.stem.replace("_", " ").replace(".", " ") if create else None)
-            process(package, output, bookmarks, video=source if create else None,
-                    replace=a.replace, overwrite=a.overwrite, title=title,
-                    show_menu=a.show_bookmark_menu, keep_local_config=a.keep_local_config)
+            if creating and output.resolve() == package.resolve():
+                raise ValueError("Output cannot overwrite the template")
+            title = a.title if a.title is not None else (base.name.replace("_", " ").replace(".", " ") if creating else None)
+            process(package, output, bookmarks, video=video, replace=replace,
+                    overwrite=a.overwrite or (implicit_overwrite and output.resolve() == package.resolve()),
+                    title=title, show_menu=a.show_bookmark_menu,
+                    keep_local_config=a.keep_local_config or (implicit_overwrite and not creating),
+                    creating=creating)
         print(f"Written: {output}")
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile, RuntimeError) as exc:
