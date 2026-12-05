@@ -58,14 +58,12 @@ class ImporterTests(unittest.TestCase):
     def test_update(self):
         self.template.with_suffix(".bookmarks.txt").write_text("10 New\n10 New\n", encoding="utf-8")
         original = self.template.read_bytes()
-        self.assertEqual(app.main([str(self.template)]), 2)
-        self.assertEqual(self.template.read_bytes(), original)
-        self.assertEqual(app.main([str(self.template), "--overwrite"]), 0)
+        self.assertEqual(app.main([str(self.template), "--append"]), 0)
         data, names = self.read(self.template)
         self.assertEqual(len(data["interactiveVideo"]["assets"]["bookmarks"]), 2)
         self.assertEqual(data["interactiveVideo"]["assets"]["interactions"], [{"example": True}])
         self.assertIn("content/videos/old.mp4", names)
-        self.assertEqual(app.main([str(self.template), "--replace", "--overwrite"]), 0)
+        self.assertEqual(app.main([str(self.template)]), 0)
         self.assertEqual(self.read(self.template)[0]["interactiveVideo"]["assets"]["bookmarks"], [{"time": 10, "label": "New"}])
 
     def test_export(self):
@@ -113,11 +111,11 @@ class ImporterTests(unittest.TestCase):
     def test_video_input_existing(self):
         video = self.template.with_suffix(".webm")
         video.write_bytes(b"replacement")
-        self.template.with_suffix(".bookmarks.txt").write_text("0 Ignored\n")
+        self.template.with_suffix(".bookmarks.txt").write_text("0 Replacement\n")
         self.assertEqual(app.main([str(video)]), 0)
         data, names = self.read(self.template)
         iv = data["interactiveVideo"]
-        self.assertEqual(iv["assets"], self.content["interactiveVideo"]["assets"])
+        self.assertEqual(iv["assets"], dict(self.content["interactiveVideo"]["assets"], bookmarks=[{"time": 0, "label": "Replacement"}]))
         self.assertEqual(iv["summary"], self.content["interactiveVideo"]["summary"])
         self.assertEqual(iv["video"]["textTracks"], {})
         self.assertNotIn("content/videos/old.mp4", names)
@@ -130,6 +128,74 @@ class ImporterTests(unittest.TestCase):
         video.write_bytes(b"video")
         self.assertEqual(app.main([str(video), "--template", str(self.template)]), 2)
         self.assertFalse(video.with_suffix(".h5p").exists())
+
+    def test_existing_video_requires_valid_bookmarks(self):
+        video = self.template.with_suffix(".mp4")
+        video.write_bytes(b"replacement")
+        original = self.template.read_bytes()
+        self.assertEqual(app.main([str(video)]), 2)
+        self.assertEqual(self.template.read_bytes(), original)
+        bookmarks = video.with_suffix(".bookmarks.txt")
+        bookmarks.write_text("invalid timestamp\n")
+        self.assertEqual(app.main([str(video)]), 2)
+        self.assertEqual(self.template.read_bytes(), original)
+        bookmarks.write_text("0 Start\n")
+        self.assertEqual(app.main([str(video), "--append"]), 2)
+        self.assertEqual(self.template.read_bytes(), original)
+
+    def test_explicit_bookmarks_replace(self):
+        video = self.template.with_suffix(".mp4")
+        video.write_bytes(b"replacement")
+        custom = self.root / "custom.txt"
+        custom.write_text("4 New\n")
+        self.assertEqual(app.main([str(video), "--bookmarks", str(custom)]), 0)
+        self.assertEqual(self.read(self.template)[0]["interactiveVideo"]["assets"]["bookmarks"], [{"time": 4, "label": "New"}])
+
+    def test_empty_bookmarks_are_valid(self):
+        video = self.template.with_suffix(".mp4")
+        video.write_bytes(b"replacement")
+        video.with_suffix(".bookmarks.txt").write_text("\n")
+        self.assertEqual(app.main([str(video)]), 0)
+        self.assertEqual(self.read(self.template)[0]["interactiveVideo"]["assets"]["bookmarks"], [])
+
+    def test_bookmark_only_append_and_config(self):
+        path = self.template.with_suffix(".bookmarks.txt")
+        path.write_text("5 Added\n")
+        self.assertEqual(app.main([str(path), "--append"]), 0)
+        data, names = self.read(self.template)
+        self.assertEqual(len(data["interactiveVideo"]["assets"]["bookmarks"]), 2)
+        self.assertEqual(data["interactiveVideo"]["video"], self.content["interactiveVideo"]["video"])
+        self.assertIn("content/config.json", names)
+        self.assertEqual(app.main([str(self.template)]), 0)
+        self.assertEqual(self.read(self.template)[0]["interactiveVideo"]["assets"]["bookmarks"], [{"time": 5, "label": "Added"}])
+
+    def test_processing_guard(self):
+        video = self.template.with_suffix(".mp4")
+        video.write_bytes(b"replacement")
+        original = self.template.read_bytes()
+        with self.assertRaises(ValueError):
+            app.process(self.template, self.template, None, video=video, overwrite=True)
+        self.assertEqual(self.template.read_bytes(), original)
+
+    def test_append_rejected_on_creation(self):
+        video = self.root / "New.mp4"
+        video.write_bytes(b"new")
+        path = video.with_suffix(".bookmarks.txt")
+        path.write_text("0 Start\n")
+        for source in (video, path):
+            self.assertEqual(app.main([str(source), "--append", "--template", str(self.template)]), 2)
+        self.assertFalse(video.with_suffix(".h5p").exists())
+
+    def test_alternative_output_protected(self):
+        path = self.template.with_suffix(".bookmarks.txt")
+        path.write_text("0 New\n")
+        output = self.root / "Other.h5p"
+        output.write_bytes(b"existing")
+        original = self.template.read_bytes()
+        self.assertEqual(app.main([str(path), "--output", str(output)]), 2)
+        self.assertEqual(output.read_bytes(), b"existing")
+        self.assertEqual(app.main([str(path), "--output", str(output), "--overwrite"]), 0)
+        self.assertEqual(self.template.read_bytes(), original)
 
     def test_timestamp(self):
         self.assertEqual(app.timestamp("1:02:03"), 3723)
