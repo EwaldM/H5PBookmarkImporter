@@ -1,0 +1,40 @@
+name: Publish release 0.0.2
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-0.0.2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.13']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d380db751334057d59f0b1b7b0a64f2312e2ca96
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish tested revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view v0.0.2 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create v0.0.2 --repo "$GH_REPO" --target d380db751334057d59f0b1b7b0a64f2312e2ca96 --title "0.0.2 - Video and bookmark export" --notes "Add multi-video export, MM:SS bookmark timestamps, Windows export launcher and matching shortcut icons; update tests and documentation for v0.0.2."
