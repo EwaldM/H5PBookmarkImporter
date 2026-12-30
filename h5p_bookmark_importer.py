@@ -184,7 +184,7 @@ def export_package(source, overwrite=False):
             label = html.unescape(b["label"])
             if "\n" in label or "\r" in label:
                 raise ValueError("Cannot export multiline bookmark labels")
-            lines.append(f"{seconds} {label}\n")
+            lines.append(f"{seconds // 60:02d}:{seconds % 60:02d} {label}\n")
 
         videos = []
         for entry in iv["video"].get("files", []):
