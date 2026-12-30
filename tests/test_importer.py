@@ -68,7 +68,7 @@ class ImporterTests(unittest.TestCase):
     def test_export(self):
         original = self.template.read_bytes()
         self.assertEqual(app.main([str(self.template), "--export"]), 0)
-        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "3 Old\n")
+        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "00:03 Old\n")
         self.assertEqual(self.template.with_suffix(".mp4").read_bytes(), b"old")
         self.assertEqual(self.template.read_bytes(), original)
 
@@ -92,7 +92,7 @@ class ImporterTests(unittest.TestCase):
         for i, name in enumerate(("template_1_HD_High_Quality.mp4", "template_2_720p.webm",
                                   "template_3_HD_High_Quality.mp4", "template_4.mp4")):
             self.assertEqual((self.root / name).read_bytes(), bytes([i]))
-        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "3 Old\n")
+        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "00:03 Old\n")
 
     def test_export_mixed_sources(self):
         self.export_fixture([{"path": "https://example.com/video.mp4"},
@@ -116,7 +116,19 @@ class ImporterTests(unittest.TestCase):
         self.assertFalse(self.template.with_suffix(".bookmarks.txt").exists())
         self.assertEqual(app.main([str(self.template), "--export", "--overwrite"]), 0)
         self.assertEqual(video.read_bytes(), b"old")
-        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "3 Old\n")
+        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "00:03 Old\n")
+
+    def test_export_timestamp_round_trip(self):
+        times = [0, 5, 59, 95, 312, 3600, 3735, 7200]
+        self.content["interactiveVideo"]["assets"]["bookmarks"] = [
+            {"time": t, "label": "Chapter"} for t in times]
+        self.fixture()
+        self.assertEqual(app.main([str(self.template), "--export"]), 0)
+        path = self.template.with_suffix(".bookmarks.txt")
+        self.assertEqual(path.read_text().splitlines(), [
+            f"{t} Chapter" for t in ("00:00", "00:05", "00:59", "01:35",
+                                     "05:12", "60:00", "62:15", "120:00")])
+        self.assertEqual([b["time"] for b in app.parse_bookmarks(path)], times)
 
     def test_export_empty_bookmarks(self):
         self.content["interactiveVideo"]["assets"]["bookmarks"] = []
