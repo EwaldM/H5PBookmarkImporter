@@ -71,6 +71,8 @@ Reference versions: H5P.InteractiveVideo 1.27 and H5P.Video 1.6. Other versions 
 
 Create a shortcut to Import-H5P.cmd and drop a video, .bookmarks.txt or H5P file onto it. The launcher keeps the console open. All three input types update a corresponding existing H5P package in place by default. A video input always requires the corresponding bookmark file, even when updating an existing package.
 
+For export, create a separate shortcut to `Export-H5P.cmd` and drop a standalone Interactive Video H5P file onto it. The launcher extracts all embedded videos and the bookmark text file beside the package, keeps the console open and preserves the original H5P. Existing export files are protected by default. To allow replacement, add `--overwrite` after the launcher path in the shortcut target or run `Export-H5P.cmd Training.h5p --overwrite` from the command line.
+
 Use the supplied [multi-resolution shortcut icon](assets/H5P-Bookmark-Importer.ico) via the shortcut's **Properties → Shortcut → Change Icon**. The icon is original artwork for this project and covered by the project licence.
 
 ## Tests
