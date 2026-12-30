@@ -172,7 +172,8 @@ def process(source, output, bookmarks, *, video=None,
             load_package(check)
     atomic_write(output, overwrite, write)
 
-def export_bookmarks(source, output, overwrite):
+def export_package(source, overwrite=False):
+    """Export bookmarks and all local video sources without modifying the archive."""
     with zipfile.ZipFile(source) as src:
         _, _, iv = load_package(src)
         lines = []
@@ -184,7 +185,75 @@ def export_bookmarks(source, output, overwrite):
             if "\n" in label or "\r" in label:
                 raise ValueError("Cannot export multiline bookmark labels")
             lines.append(f"{seconds} {label}\n")
-    atomic_write(output, overwrite, lambda p: p.write_text("".join(lines), encoding="utf-8"))
+
+        videos = []
+        for entry in iv["video"].get("files", []):
+            path = entry["path"]
+            if re.match(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)", path):
+                warn(f"Skipping external video source: {path}")
+                continue
+            if not path or path.startswith("/") or "\\" in path or ".." in path.split("/"):
+                raise ValueError(f"Invalid embedded video path: {path}")
+            member = "content/" + path
+            try:
+                info = src.getinfo(member)
+            except KeyError:
+                raise ValueError(f"Embedded video is missing: {path}") from None
+            if info.is_dir():
+                raise ValueError(f"Embedded video is not a file: {path}")
+            extension = Path(path).suffix.lower()
+            if not re.fullmatch(r"\.[a-z0-9]+", extension):
+                raise ValueError(f"Invalid embedded video extension: {path}")
+            if extension in (".h5p", ".txt"):
+                raise ValueError(f"Invalid video extension: {extension}")
+            quality = (entry.get("metadata") or {}).get("qualityName")
+            if not quality and isinstance(entry.get("quality"), dict):
+                quality = entry["quality"].get("label")
+            label = re.sub(r'[\s<>:"/\\|?*\x00-\x1f]+', "_", str(quality or "")).strip("_.")
+            videos.append((info, extension, label))
+        if not videos:
+            raise ValueError("No embedded video files to export")
+
+        bookmark_output = source.with_suffix(".bookmarks.txt")
+        outputs = [(bookmark_output, None)]
+        for index, (info, extension, label) in enumerate(videos, 1):
+            suffix = ""
+            if len(videos) > 1:
+                suffix = f"_{index}" + (f"_{label}" if label else "")
+            output = source.with_name(source.stem + suffix + extension)
+            outputs.append((output, info))
+
+        # Check every destination before publishing any file.
+        seen = set()
+        for output, _ in outputs:
+            key = os.path.normcase(str(output.resolve()))
+            if key == os.path.normcase(str(source.resolve())) or (output.exists() and os.path.samefile(output, source)):
+                raise ValueError("Export cannot overwrite the H5P source")
+            if key in seen:
+                raise ValueError(f"Duplicate export destination: {output}")
+            seen.add(key)
+            if output.is_symlink() or (output.exists() and not output.is_file()):
+                raise ValueError(f"Invalid export destination: {output}")
+            if output.exists() and not overwrite:
+                raise ValueError(f"Output exists: {output}; use --overwrite")
+
+        # Stage all files first, so extraction failures cannot publish partial results.
+        with tempfile.TemporaryDirectory(prefix=".h5p-export-", dir=source.parent) as temp:
+            staged = []
+            for index, (output, info) in enumerate(outputs):
+                local = Path(temp) / str(index)
+                if info is None:
+                    local.write_text("".join(lines), encoding="utf-8")
+                else:
+                    with src.open(info) as inp, local.open("wb") as out:
+                        shutil.copyfileobj(inp, out)
+                staged.append((local, output))
+            for local, output in staged:
+                if overwrite:
+                    os.replace(local, output)
+                else:
+                    os.link(local, output)
+        return [output for output, _ in outputs]
 
 def boolean(value):
     if value.lower() not in ("true", "false"):
@@ -198,9 +267,9 @@ def main(argv=None):
     parser.add_argument("input", type=Path)
     parser.add_argument("--bookmarks", type=Path)
     parser.add_argument("--template", type=Path)
-    parser.add_argument("--output", type=Path)
+    parser.add_argument("--output", type=Path, help="Alternative H5P output for creation or update")
     parser.add_argument("--title")
-    parser.add_argument("--export", action="store_true")
+    parser.add_argument("--export", action="store_true", help="Export bookmarks and all embedded videos")
     parser.add_argument("--overwrite", action="store_true", help="Permit overwriting an alternative output or export destination")
     parser.add_argument("--show-bookmark-menu", type=boolean)
     parser.add_argument("--keep-local-config", action="store_true")
@@ -223,10 +292,11 @@ def main(argv=None):
         if mode == "export":
             if suffix != ".h5p":
                 raise ValueError("Export requires an H5P package")
-            output = a.output or bookmark_file
-            if output.resolve() == source.resolve():
-                raise ValueError("Export cannot overwrite the H5P source")
-            export_bookmarks(source, output, a.overwrite)
+            if a.output is not None or a.bookmarks is not None:
+                raise ValueError("Export uses the input H5P filename; --output and --bookmarks are not supported")
+            for output in export_package(source, a.overwrite):
+                print(f"Written: {output}")
+            return 0
         else:
             automatic = mode is None
             video = None
