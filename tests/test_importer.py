@@ -66,8 +66,68 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(self.read(self.template)[0]["interactiveVideo"]["assets"]["bookmarks"], [{"time": 10, "label": "New"}])
 
     def test_export(self):
+        original = self.template.read_bytes()
         self.assertEqual(app.main([str(self.template), "--export"]), 0)
         self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "3 Old\n")
+        self.assertEqual(self.template.with_suffix(".mp4").read_bytes(), b"old")
+        self.assertEqual(self.template.read_bytes(), original)
+
+    def export_fixture(self, entries, media):
+        self.content["interactiveVideo"]["video"]["files"] = entries
+        with zipfile.ZipFile(self.template, "w") as z:
+            z.writestr("h5p.json", json.dumps(self.manifest))
+            z.writestr("content/content.json", json.dumps(self.content))
+            for path, data in media.items():
+                z.writestr("content/" + path, data)
+
+    def test_export_multiple_videos(self):
+        entries = [
+            {"path": "videos/a.mp4", "metadata": {"qualityName": "HD / High Quality"}},
+            {"path": "videos/b.webm", "quality": {"label": "720p"}},
+            {"path": "videos/c.mp4", "metadata": {"qualityName": "HD / High Quality"}},
+            {"path": "videos/d.mp4"},
+        ]
+        self.export_fixture(entries, {e["path"]: bytes([i]) for i, e in enumerate(entries)})
+        self.assertEqual(app.main(["export", str(self.template)]), 0)
+        for i, name in enumerate(("template_1_HD_High_Quality.mp4", "template_2_720p.webm",
+                                  "template_3_HD_High_Quality.mp4", "template_4.mp4")):
+            self.assertEqual((self.root / name).read_bytes(), bytes([i]))
+        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "3 Old\n")
+
+    def test_export_mixed_sources(self):
+        self.export_fixture([{"path": "https://example.com/video.mp4"},
+                             {"path": "videos/local.webm", "metadata": {"qualityName": "HD"}}],
+                            {"videos/local.webm": b"local"})
+        self.assertEqual(app.main([str(self.template), "--export"]), 0)
+        self.assertEqual(self.template.with_suffix(".webm").read_bytes(), b"local")
+
+    def test_export_no_embedded_video(self):
+        for entries in ([], [{"path": "https://example.com/video.mp4"}],
+                        [{"path": "videos/missing.mp4"}]):
+            self.export_fixture(entries, {})
+            self.assertEqual(app.main([str(self.template), "--export"]), 2)
+            self.assertFalse(self.template.with_suffix(".bookmarks.txt").exists())
+
+    def test_export_overwrite_preflight(self):
+        video = self.template.with_suffix(".mp4")
+        video.write_bytes(b"existing")
+        self.assertEqual(app.main([str(self.template), "--export"]), 2)
+        self.assertEqual(video.read_bytes(), b"existing")
+        self.assertFalse(self.template.with_suffix(".bookmarks.txt").exists())
+        self.assertEqual(app.main([str(self.template), "--export", "--overwrite"]), 0)
+        self.assertEqual(video.read_bytes(), b"old")
+        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_text(), "3 Old\n")
+
+    def test_export_empty_bookmarks(self):
+        self.content["interactiveVideo"]["assets"]["bookmarks"] = []
+        self.fixture()
+        self.assertEqual(app.main([str(self.template), "--export"]), 0)
+        self.assertEqual(self.template.with_suffix(".bookmarks.txt").read_bytes(), b"")
+
+    def test_export_reject_alternative_output(self):
+        for option in ("--output", "--bookmarks"):
+            self.assertEqual(app.main([str(self.template), "--export", option, str(self.root / "other.txt")]), 2)
+        self.assertFalse(self.template.with_suffix(".bookmarks.txt").exists())
 
     def test_reject_nested(self):
         self.manifest["mainLibrary"] = "H5P.CoursePresentation"
