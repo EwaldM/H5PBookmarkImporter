@@ -45,7 +45,7 @@ UTF-8 text, one timestamp and label per line, separated by whitespace. Blank lin
 01:02:15 Summary
 ```
 
-Integer seconds, MM:SS and HH:MM:SS are supported. Fractional timestamps are not accepted as input; existing fractional bookmarks are rounded to the nearest second with a warning on export. Labels are literal text. Imported bookmarks are sorted; exact duplicates are skipped and differing labels at the same timestamp produce a warning.
+Integer seconds, MM:SS and HH:MM:SS are supported on import. Export always writes MM:SS, with at least two digits for minutes and exactly two for seconds; minutes can exceed 59 (for example, 62:15). Fractional timestamps are not accepted as input; existing fractional bookmarks are rounded to the nearest second with a warning on export. Labels are literal text. Imported bookmarks are sorted; exact duplicates are skipped and differing labels at the same timestamp produce a warning.
 
 ## Options
 
