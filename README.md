@@ -24,11 +24,13 @@ py -3 h5p_bookmark_importer.py Training.h5p
 
 Use `--output Updated.h5p` to preserve the original. Every import requires a bookmark file and replaces the entire bookmark list. The bookmark text file is the authoritative source for the complete list.
 
-Export bookmarks:
+Export bookmarks and all embedded video sources:
 
 ```powershell
 py -3 h5p_bookmark_importer.py Training.h5p --export
 ```
+
+Export writes the bookmark list and original video bytes beside the H5P package without modifying it. A single embedded video is named `Training.mp4` (or its original extension). Multiple embedded sources are numbered in H5P source order, across formats, with optional quality labels appended: `Training_1_1080p.mp4`, `Training_2_720p.webm`, `Training_3.mp4`. Whitespace and filename-incompatible characters in labels are replaced with underscores. External video URLs are skipped with a warning; a package with no embedded video is rejected. Missing referenced files cause an error. Empty bookmark lists produce empty text files. All destinations are checked before writing, and files are staged before publication. Use `--overwrite` to replace existing export files. Export does not accept `--output` or `--bookmarks`. Import still supports a single video; to reimport one of several exported alternatives, rename the chosen video to match the bookmark file base name.
 
 Explicit first arguments `create`, `update` and `export` are also accepted. Without an explicit mode, the input extension and corresponding files determine the operation. Explicit create uses the template; explicit update accepts H5P input; explicit export accepts H5P input. Use `--bookmarks PATH` to select an alternative bookmark file with video or H5P input. Matching video filenames follow the operating system's case convention.
 
@@ -51,12 +53,12 @@ Integer seconds, MM:SS and HH:MM:SS are supported. Fractional timestamps are not
 | --- | --- |
 | `--bookmarks PATH` | Explicit bookmark input file |
 | `--template PATH` | Alternative template in create mode |
-| `--output PATH` | Alternative output path |
+| `--output PATH` | Alternative H5P output path (create/update only) |
 | `--overwrite` | Permit replacement of an existing output |
 | `--title TITLE` | Override the package title (and start-screen title in create mode) |
 | `--show-bookmark-menu true/false` | Override bookmark menu on load |
 | `--keep-local-config` | Preserve content/config.json |
-| `--export` | Export to the default .bookmarks.txt file or --output |
+| `--export` | Export bookmarks and all embedded videos beside the H5P file |
 | `--help` | Show help |
 
 The default output is the corresponding .h5p file in the input directory. In-place updates of existing corresponding H5P packages are automatic, regardless of whether the input is a video, bookmark file or H5P file. Alternative existing outputs, export destinations and explicit template-based creation over an existing output require --overwrite. The template itself cannot be overwritten by creation. Output is written to a temporary file and validated before publication. No automatic backup is created.
